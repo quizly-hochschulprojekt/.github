@@ -1,7 +1,7 @@
 name: 🐛 Fehler / Bug melden
 description: Melde einen Fehler im Code, Design oder in der Schnittstelle
 title: "[BUG] "
-labels: ["bug"]
+labels: ["🔴 Muss"]
 projects: ["quizly-hochschulprojekt/4"]
 body:
   - type: markdown
