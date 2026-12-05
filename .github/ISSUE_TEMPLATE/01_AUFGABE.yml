@@ -1,13 +1,40 @@
 name: 📋 Neue Aufgabe / Feature
 description: Erstelle eine neue Entwicklungs- oder Orga-Aufgabe
-title: "[TEAM] "
+title: "[TASK] "
 labels: ["enhancement"]
+projects: ["quizly-hochschulprojekt/4"]
+# Optional: Standard-Assignee pro Repo (Raute entfernen & GitHub-Namen eintragen)
+# assignees: ["github-username-teamlead"]
 body:
   - type: markdown
     attributes:
       value: |
-        > ⚠️ **WICHTIG VOR DEM ABSENDEN:**
-        > Klicke unten in der Auswahlleiste auf **Projects** und wähle **`Quizly (Hochschulprojekt)`** aus, damit das Ticket automatisch auf unserem Board erscheint!
+        > 💡 **Tipp vor dem Absenden:** Wähle rechts in der Seitenleiste direkt unter **Assignees** aus, wer die Aufgabe übernimmt.
+
+  - type: dropdown
+    id: team
+    attributes:
+      label: 👥 Zuständiges Team
+      options:
+        - Organisation
+        - Backend
+        - Datenbanken
+        - Frontend (Web)
+        - Frontend (App)
+        - Gestaltung
+    validations:
+      required: true
+
+  - type: dropdown
+    id: prioritaet
+    attributes:
+      label: 🚦 Priorität
+      options:
+        - 🔴 Muss
+        - 🟡 Soll
+        - 🟢 Kann
+    validations:
+      required: true
 
   - type: textarea
     id: ziel
@@ -18,14 +45,17 @@ body:
     validations:
       required: true
 
-  - type: checkboxes
+  - type: textarea
     id: abnahmekriterien
     attributes:
       label: ✅ Abnahmekriterien
-      options:
-        - label: Funktion / Dokument ist vollständig umgesetzt
-        - label: Lokal getestet (ohne Fehlermeldungen)
-        - label: README / Dokumentation bei Bedarf aktualisiert
+      description: Passe die Punkte einfach an deine Aufgabe an oder ergänze neue Zeilen mit "- [ ] ".
+      value: |
+        - [ ] Funktion / Dokument ist vollständig umgesetzt
+        - [ ] Lokal getestet (ohne Fehlermeldungen)
+        - [ ] README / Dokumentation bei Bedarf aktualisiert
+    validations:
+      required: true
 
   - type: textarea
     id: abhaengigkeiten
