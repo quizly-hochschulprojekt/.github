@@ -3,38 +3,13 @@ description: Melde einen Fehler im Code, Design oder in der Schnittstelle
 title: "[BUG] "
 labels: ["bug"]
 projects: ["quizly-hochschulprojekt/4"]
-# Optional: Standard-Assignee pro Repo (Raute entfernen & GitHub-Namen eintragen)
-# assignees: ["github-username-bug-verantwortlicher"]
 body:
   - type: markdown
     attributes:
       value: |
-        > 💡 **Tipp vor dem Absenden:** Wähle rechts in der Seitenleiste direkt unter **Assignees** aus, wer den Fehler behebt (z. B. die Bug-Fix-Person eures Teams).
-
-  - type: dropdown
-    id: team
-    attributes:
-      label: 👥 Betroffenes Team
-      options:
-        - Backend
-        - Datenbanken
-        - Frontend (Web)
-        - Frontend (App)
-        - Gestaltung
-        - Organisation
-    validations:
-      required: true
-
-  - type: dropdown
-    id: dringlichkeit
-    attributes:
-      label: 🚨 Dringlichkeit
-      options:
-        - 🔴 Kritisch (Blockiert die Arbeit)
-        - 🟡 Mittel (Funktion eingeschränkt)
-        - 🟢 Gering (Kleiner Fehler)
-    validations:
-      required: true
+        > 💡 **Vor dem Absenden (rechte Seitenleiste):**
+        > 1. Unter **Assignees** auswählen, wer den Fehler behebt.
+        > 2. Unter **Labels** die passende Priorität (`🔴 Muss`, `🟡 Soll` oder `🟢 Kann`) setzen.
 
   - type: textarea
     id: beschreibung
