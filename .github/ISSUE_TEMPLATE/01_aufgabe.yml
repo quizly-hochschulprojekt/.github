@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         > ⚠️ **WICHTIG VOR DEM ABSENDEN:**
-        > Klicke rechts in der Seitenleiste auf **Projects** und wähle **`Quizly (Hochschulprojekt)`** aus, damit das Ticket automatisch auf unserem Board erscheint!
+        > Klicke unten in der Auswahlleiste auf **Projects** und wähle **`Quizly (Hochschulprojekt)`** aus, damit das Ticket automatisch auf unserem Board erscheint!
 
   - type: textarea
     id: ziel
@@ -21,7 +21,7 @@ body:
   - type: checkboxes
     id: abnahmekriterien
     attributes:
-      label: ✅ Abnahmekriterien (Wann ist es fertig?)
+      label: ✅ Abnahmekriterien
       options:
         - label: Funktion / Dokument ist vollständig umgesetzt
         - label: Lokal getestet (ohne Fehlermeldungen)
