@@ -1,0 +1,37 @@
+name: 📋 Neue Aufgabe / Feature
+description: Erstelle eine neue Entwicklungs- oder Orga-Aufgabe
+title: "[TEAM] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⚠️ **WICHTIG VOR DEM ABSENDEN:**
+        > Klicke rechts in der Seitenleiste auf **Projects** und wähle **`Quizly (Hochschulprojekt)`** aus, damit das Ticket automatisch auf unserem Board erscheint!
+
+  - type: textarea
+    id: ziel
+    attributes:
+      label: 🎯 Ziel der Aufgabe
+      description: Was soll umgesetzt werden? (2–3 kurze Sätze)
+      placeholder: Beschreibe kurz das Ziel dieser Aufgabe...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: abnahmekriterien
+    attributes:
+      label: ✅ Abnahmekriterien (Wann ist es fertig?)
+      options:
+        - label: Funktion / Dokument ist vollständig umgesetzt
+        - label: Lokal getestet (ohne Fehlermeldungen)
+        - label: README / Dokumentation bei Bedarf aktualisiert
+
+  - type: textarea
+    id: abhaengigkeiten
+    attributes:
+      label: 🔗 Abhängigkeiten
+      description: Braucht ein anderes Team dieses Ergebnis (z. B. API-Schnittstelle oder Datenmodell)?
+      placeholder: Optional – z. B. „Frontend (Web) wartet auf diesen Endpunkt“
+    validations:
+      required: false
