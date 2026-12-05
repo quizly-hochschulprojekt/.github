@@ -6,10 +6,12 @@ projects: ["quizly-hochschulprojekt/4"]
 # Optional: Standard-Assignee pro Repo (Raute entfernen & GitHub-Namen eintragen)
 # assignees: ["github-username-teamlead"]
 body:
-  - type: markdown
+ - type: markdown
     attributes:
       value: |
-        > 💡 **Tipp vor dem Absenden:** Wähle rechts in der Seitenleiste direkt unter **Assignees** aus, wer die Aufgabe übernimmt.
+        > 💡 **Vor dem Absenden:**  
+        > 1. Unter **Assignees** auswählen, wer die Aufgabe übernimmt.  
+        > 2. Unter **Labels** die passende Priorität (`🔴 Muss (MVP)`, `🟡 Soll` oder `🟢 Kann`) setzen.
 
   - type: dropdown
     id: team
@@ -25,16 +27,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: prioritaet
-    attributes:
-      label: 🚦 Priorität
-      options:
-        - 🔴 Muss
-        - 🟡 Soll
-        - 🟢 Kann
-    validations:
-      required: true
 
   - type: textarea
     id: ziel
