@@ -1,7 +1,7 @@
 name: 📋 Neue Aufgabe / Feature
 description: Erstelle eine neue Entwicklungs- oder Orga-Aufgabe
 title: "[TEAM] "
-labels: ["enhancement"]
+labels: ["🔴 Muss"]
 projects: ["quizly-hochschulprojekt/4"]
 body:
   - type: markdown
