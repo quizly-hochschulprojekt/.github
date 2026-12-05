@@ -1,0 +1,45 @@
+name: 🐛 Fehler / Bug melden
+description: Melde einen Fehler im Code, Design oder in der Schnittstelle
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⚠️ **WICHTIG VOR DEM ABSENDEN:**
+        > Klicke unten in der Auswahlleiste auf **Projects** und wähle **`Quizly (Hochschulprojekt)`** aus, damit das Ticket automatisch auf unserem Board erscheint!
+
+  - type: textarea
+    id: beschreibung
+    attributes:
+      label: ❌ Was ist passiert?
+      description: Kurze Beschreibung des Fehlers
+    validations:
+      required: true
+
+  - type: textarea
+    id: schritte
+    attributes:
+      label: 🔄 Wie lässt sich der Fehler nachstellen?
+      placeholder: |
+        1. Gehe zu ...
+        2. Klicke auf ...
+        3. Fehler erscheint: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: ✅ Was hätte eigentlich passieren sollen?
+      description: Erwartetes Verhalten
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 📸 Screenshots / Fehlermeldungen
+      description: Falls vorhanden, einfach hier per Drag & Drop einfügen
+    validations:
+      required: false
