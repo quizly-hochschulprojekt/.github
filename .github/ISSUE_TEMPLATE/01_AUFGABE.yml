@@ -1,31 +1,15 @@
 name: 📋 Neue Aufgabe / Feature
 description: Erstelle eine neue Entwicklungs- oder Orga-Aufgabe
-title: "[TASK] "
+title: "[TEAM] "
 labels: ["enhancement"]
 projects: ["quizly-hochschulprojekt/4"]
-# Optional: Standard-Assignee pro Repo (Raute entfernen & GitHub-Namen eintragen)
-# assignees: ["github-username-teamlead"]
 body:
- - type: markdown
+  - type: markdown
     attributes:
       value: |
-        > 💡 **Vor dem Absenden:**  
-        > 1. Unter **Assignees** auswählen, wer die Aufgabe übernimmt.  
-        > 2. Unter **Labels** die passende Priorität (`🔴 Muss (MVP)`, `🟡 Soll` oder `🟢 Kann`) setzen.
-
-  - type: dropdown
-    id: team
-    attributes:
-      label: 👥 Zuständiges Team
-      options:
-        - Organisation
-        - Backend
-        - Datenbanken
-        - Frontend (Web)
-        - Frontend (App)
-        - Gestaltung
-    validations:
-      required: true
+        > 💡 **Vor dem Absenden (rechte Seitenleiste):**
+        > 1. Unter **Assignees** auswählen, wer die Aufgabe übernimmt.
+        > 2. Unter **Labels** die passende Priorität (`🔴 Muss`, `🟡 Soll` oder `🟢 Kann`) setzen.
 
   - type: textarea
     id: ziel
@@ -39,7 +23,7 @@ body:
   - type: textarea
     id: abnahmekriterien
     attributes:
-      label: ✅ Abnahmekriterien
+      label: ✅ Abnahmekriterien (frei bearbeitbar)
       description: Passe die Punkte einfach an deine Aufgabe an oder ergänze neue Zeilen mit "- [ ] ".
       value: |
         - [ ] Funktion / Dokument ist vollständig umgesetzt
