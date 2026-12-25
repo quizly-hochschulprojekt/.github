@@ -10,7 +10,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  issues: write
+  pull-requests: write
 
 jobs:
   check-co-authors:
@@ -18,57 +19,128 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Commit-Nachrichten in PR(s) prüfen
+      - name: Commit-Nachrichten in PR(s) prüfen und kommentieren
         uses: actions/github-script@v8
         env:
           INPUT_NUMBER: ${{ inputs.number }}
         with:
           script: |
             const aiRegex = /^Co-Authored-By:.*(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex|aider|windsurf|codeium|devin)/im;
-            let prNumbers = [];
+            const marker = '<!-- no-ai-coauthor-check -->';
 
+            let prs = [];
             if (context.payload.pull_request) {
-              prNumbers = [context.payload.pull_request.number];
+              prs = [context.payload.pull_request];
             } else if (process.env.INPUT_NUMBER && process.env.INPUT_NUMBER.trim() !== '') {
-              prNumbers = [Number(process.env.INPUT_NUMBER.trim())];
+              const { data } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: Number(process.env.INPUT_NUMBER.trim())
+              });
+              prs = [data];
             } else {
-              const openPrs = await github.paginate(github.rest.pulls.list, {
+              prs = await github.paginate(github.rest.pulls.list, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 state: 'open',
                 per_page: 100
               });
-              prNumbers = openPrs.map(p => p.number);
             }
 
-            if (prNumbers.length === 0) {
+            if (prs.length === 0) {
               core.info('Keine offenen Pull Requests zum Prüfen gefunden.');
               return;
             }
 
-            let violations = 0;
+            let totalViolations = 0;
 
-            for (const prNumber of prNumbers) {
-              core.info(`Prüfe Commits in PR #${prNumber}...`);
+            for (const pr of prs) {
+              core.info(`Prüfe Commits in PR #${pr.number}...`);
               const commits = await github.paginate(github.rest.pulls.listCommits, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                pull_number: prNumber,
+                pull_number: pr.number,
                 per_page: 100
               });
 
+              const violations = [];
               for (const c of commits) {
                 const msg = c.commit?.message || '';
                 const match = msg.match(aiRegex);
                 if (match) {
-                  core.error(`PR #${prNumber} – Commit ${c.sha.slice(0, 7)} enthält unzulässigen Trailer: ${match[0]}`);
-                  violations++;
+                  violations.push(`- Commit \`${c.sha.slice(0, 7)}\`: \`${match[0].trim()}\``);
+                  core.error(`PR #${pr.number} – Commit ${c.sha.slice(0, 7)} enthält unzulässigen Trailer: ${match[0]}`);
                 }
+              }
+
+              const { data: comments } = await github.rest.issues.listComments({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number
+              });
+              const botComment = comments.find(c => c.body && c.body.includes(marker));
+
+              if (violations.length > 0) {
+                totalViolations += violations.length;
+
+                // Workaround im Free-Plan: PR automatisch in Draft versetzen (sperrt den Merge-Button)
+                let draftNote = '';
+                if (!pr.draft && pr.node_id) {
+                  try {
+                    await github.graphql(`
+                      mutation($id: ID!) {
+                        convertPullRequestToDraft(input: { pullRequestId: $id }) {
+                          pullRequest { isDraft }
+                        }
+                      }
+                    `, { id: pr.node_id });
+                    draftNote = '\n> 🔒 **Merge gesperrt:** Dieser PR wurde automatisch in den **Draft-Status** versetzt, bis die KI-Trailer entfernt wurden.';
+                  } catch (err) {
+                    core.warning(`Konnte PR #${pr.number} nicht auf Draft setzen: ${err.message}`);
+                  }
+                }
+
+                const commentBody = [
+                  marker,
+                  '### 🚫 KI `Co-Authored-By`-Trailer gefunden',
+                  '',
+                  'Folgende Commits enthalten einen unzulässigen KI-Co-Autor:',
+                  ...violations,
+                  '',
+                  '**So behebst du das Problem:**',
+                  '1. Entferne die `Co-Authored-By:`-Zeile(n) aus den betroffenen Commits (`git commit --amend` oder `git rebase -i`) und pushe mit `git push --force-with-lease`.',
+                  '2. Für Claude Code: Stelle sicher, dass `.claude/settings.json` im Repo `{ "includeCoAuthoredBy": false }` enthält.',
+                  '3. Dokumentiere den KI-Einsatz stattdessen in der zentralen `KI_DOKUMENTATION.md`.',
+                  draftNote
+                ].join('\n');
+
+                if (botComment) {
+                  await github.rest.issues.updateComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    comment_id: botComment.id,
+                    body: commentBody
+                  });
+                } else {
+                  await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.number,
+                    body: commentBody
+                  });
+                }
+              } else if (botComment) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: botComment.id,
+                  body: `${marker}\n✅ **Commits sind sauber!** Keine KI \`Co-Authored-By\`-Trailer mehr vorhanden. Der PR kann wieder auf *Ready for review* gesetzt werden.`
+                });
               }
             }
 
-            if (violations > 0) {
-              core.setFailed(`${violations} Commit(s) mit KI Co-Authored-By Trailer gefunden. Bitte entfernen (Tipp: .claude/settings.json mit "includeCoAuthoredBy": false).`);
+            if (totalViolations > 0) {
+              core.setFailed(`${totalViolations} Commit(s) mit KI Co-Authored-By Trailer gefunden.`);
             } else {
-              core.info('Alle geprüften Commits sind sauber – keine KI Co-Authored-By Trailer gefunden.');
+              core.info('Alle geprüften Commits sind sauber.');
             }
