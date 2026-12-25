@@ -50,7 +50,7 @@ jobs:
             const missingLabel = '⚠️ AKTION ERFORDERLICH';
             const allowedPriorityLabels = ['🔴 Muss', '🟡 Soll', '🟢 Kann'];
             const allowedLabels = new Set([...allowedPriorityLabels, missingLabel]);
-            const requiredProjectFields = ['Aufwand', 'Meilenstein', 'Labels'];
+            const requiredProjectFields = ['Aufwand', 'Meilensteine', 'Labels'];
 
             async function checkIssue(issue) {
               core.info(`Prüfe Issue #${issue.number}: ${issue.title}`);
@@ -273,7 +273,7 @@ jobs:
                     owner: context.repo.owner,
                     repo: context.repo.repo,
                     comment_id: botComment.id,
-                    body: `${marker}\n✅ **Alles vollständig!** Vorlage, Checkliste und alle Project-Felder (\`Aufwand\`, \`Meilenstein\`, \`Labels\`) sind gesetzt.`
+                    body: `${marker}\n✅ **Alles vollständig!** Vorlage, Checkliste und alle Project-Felder (\`Aufwand\`, \`Meilensteine\`, \`Labels\`) sind gesetzt.`
                   });
                 }
                 if (currentLabels.includes(missingLabel)) {
