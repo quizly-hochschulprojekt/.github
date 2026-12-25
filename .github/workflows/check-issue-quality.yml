@@ -17,6 +17,8 @@ jobs:
       - name: Issue-Vorlage und GitHub-Project-Felder prüfen
         uses: actions/github-script@v7
         env:
+          # Personal Access Token (Classic: read:project oder Fine-Grained: Org Projects Read)
+          # Als Repository Secret in jedem Fach-Repo hinterlegen
           PROJECT_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
         with:
           script: |
@@ -27,32 +29,39 @@ jobs:
             }
 
             const body = (issue.body || '').trim();
+            const bodyLower = body.toLowerCase();
             const errors = [];
 
-            // --- 1. ISSUE-VORLAGE PRÜFEN ---
+            // --- 1. ISSUE-VORLAGE PRÜFEN (01_AUFGABE.yml oder 02_BUG_REPORT.yml) ---
             if (!body || body.length < 30) {
               errors.push('Die Issue-Beschreibung ist leer oder zu kurz. Bitte nutze eine der Issue-Vorlagen.');
-            }
+            } else {
+              const isTaskTemplate =
+                bodyLower.includes('ziel der aufgabe/funktion') &&
+                bodyLower.includes('abnahmekriterien');
 
-            // Pflicht-Abschnitte (an eure YAML/MD-Vorlagen anpassen)
-            const requiredSections = [
-              'Beschreibung',
-              'Akzeptanzkriterien'
-            ];
-            for (const sec of requiredSections) {
-              if (!body.toLowerCase().includes(sec.toLowerCase())) {
-                errors.push(`Abschnitt fehlt in der Beschreibung: **${sec}**`);
+              const isBugTemplate =
+                bodyLower.includes('was ist passiert?') &&
+                bodyLower.includes('wie lässt sich der fehler nachstellen?');
+
+              if (!isTaskTemplate && !isBugTemplate) {
+                errors.push(
+                  'Die Beschreibung entspricht keiner der beiden Issue-Vorlagen ' +
+                  '(`01_AUFGABE.yml`: *Ziel der Aufgabe/Funktion* & *Abnahmekriterien* ' +
+                  'oder `02_BUG_REPORT.yml`: *Was ist passiert?* & *Wie lässt sich der Fehler nachstellen?*).'
+                );
               }
             }
 
             // --- 2. NATIVE GITHUB-LABELS PRÜFEN ---
             const labels = (issue.labels || []).map(l => l.name);
-            if (labels.length === 0) {
-              errors.push('Es ist noch kein **Label** am Issue gesetzt.');
+            const missingLabel = 'unvollständig';
+            const realLabels = labels.filter(l => l !== missingLabel);
+            if (realLabels.length === 0) {
+              errors.push('Es ist noch kein **Label** (z. B. `🔴 Muss`, `🟡 Soll`, `🟢 Kann`) am Issue gesetzt.');
             }
 
             // --- 3. GITHUB PROJECTS V2 CUSTOM FIELDS PRÜFEN ---
-            // Pflichtfelder aus eurem GitHub Project (exakte Feldnamen eintragen)
             const requiredProjectFields = ['Aufwand', 'Meilenstein', 'Labels'];
 
             if (!process.env.PROJECT_TOKEN) {
@@ -109,9 +118,8 @@ jobs:
 
               const projectItems = result.repository.issue.projectItems.nodes || [];
               if (projectItems.length === 0) {
-                errors.push('Das Issue ist noch keinem **GitHub Project** zugeordnet.');
+                errors.push('Das Issue ist noch keinem **GitHub Project** (`quizly-hochschulprojekt/4`) zugeordnet.');
               } else {
-                // Alle gesetzten Feldnamen über das erste (oder alle) verknüpften Projects sammeln
                 const filledFields = new Set();
                 for (const item of projectItems) {
                   for (const fv of (item.fieldValues.nodes || [])) {
@@ -139,7 +147,6 @@ jobs:
 
             // --- 4. KOMMENTAR AKTUALISIEREN & LABEL SETZEN ---
             const marker = '<!-- issue-quality-check -->';
-            const missingLabel = 'unvollständig';
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -156,7 +163,7 @@ jobs:
                 'Bitte ergänze folgende Pflichtangaben (Vorlage und Project-Felder):',
                 ...errors.map(e => `- ${e}`),
                 '',
-                '*Hinweis: Sobald alle Angaben ergänzt wurden, kannst du das Issue kurz bearbeiten oder ein Label aktualisieren, damit dieser Check erneut läuft.*'
+                '*Hinweis: Sobald alle Angaben ergänzt wurden, bearbeite das Issue kurz oder aktualisiere ein Label, damit dieser Check erneut läuft.*'
               ].join('\n');
 
               if (botComment) {
@@ -175,13 +182,14 @@ jobs:
                 });
               }
 
-              // Optionales Hinweis-Label setzen (wird automatisch angelegt, falls es nicht existiert)
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: [missingLabel]
-              });
+              if (!labels.includes(missingLabel)) {
+                await github.rest.issues.addLabels({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  labels: [missingLabel]
+                });
+              }
             } else {
               if (botComment) {
                 await github.rest.issues.updateComment({
