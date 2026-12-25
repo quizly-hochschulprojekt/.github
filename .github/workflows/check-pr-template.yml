@@ -27,11 +27,11 @@ jobs:
               errors.push('Die PR-Beschreibung ist leer oder zu kurz. Bitte nutze die Pull-Request-Vorlage.');
             }
 
-            // 2. Pflicht-Abschnitte aus eurer PR-Vorlage (bei Bedarf hier anpassen)
+            // 2. Pflicht-Abschnitte aus eurer PULL_REQUEST_TEMPLATE.md
             const requiredHeadings = [
-              '## Beschreibung',
-              '## Bezug zum Issue',
-              '## Checkliste'
+              '## 📝 Zusammenfassung der Änderung',
+              '## 🔗 Verknüpfte Aufgabe',
+              '## ✔️ Checkliste vor dem Merge'
             ];
 
             for (const heading of requiredHeadings) {
@@ -40,8 +40,14 @@ jobs:
               }
             }
 
-            // 3. Prüfen, ob ein Issue verlinkt wurde (z. B. #12, Closes #12, Fixes #12)
-            if (!/#\d+/.test(body)) {
+            // 3. Prüfen, ob der Platzhaltertext noch unverändert drinsteht
+            if (body.includes('*(Was wurde in diesem Branch umgesetzt?)*')) {
+              errors.push('Bitte ersetze den Platzhalter `*(Was wurde in diesem Branch umgesetzt?)*` durch eine kurze Beschreibung.');
+            }
+
+            // 4. Prüfen, ob ein echtes Issue verlinkt wurde (Beispiel-Platzhalter vorher entfernen)
+            const bodyWithoutExample = body.replace(/\(Nummer des Issues eintragen.*?\)/gi, '');
+            if (!/#\d+/.test(bodyWithoutExample)) {
               errors.push('Es wurde kein zugehöriges Issue verlinkt (z. B. `Closes #12`).');
             }
 
