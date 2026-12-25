@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Issue-Vorlage und GitHub-Project-Felder prüfen
+      - name: Issue-Vorlage, Labels und GitHub-Project-Felder prüfen
         uses: actions/github-script@v8
         env:
           PROJECT_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
@@ -96,12 +96,33 @@ jobs:
               }
             }
 
-            // --- 2. NATIVE GITHUB-LABELS PRÜFEN ---
+            // --- 2. NATIVE GITHUB-LABELS BEREINIGEN & PRÜFEN ---
             const missingLabel = '⚠️ AKTION ERFORDERLICH';
-            const labels = (issue.labels || []).map(l => l.name);
-            const realLabels = labels.filter(l => l !== missingLabel);
-            if (realLabels.length === 0) {
-              errors.push('Es ist noch kein **Label** (z. B. `🔴 Muss`, `🟡 Soll`, `🟢 Kann`) am Issue gesetzt.');
+            const allowedPriorityLabels = ['🔴 Muss', '🟡 Soll', '🟢 Kann'];
+            const allowedLabels = new Set([...allowedPriorityLabels, missingLabel]);
+
+            const currentLabels = (issue.labels || []).map(l => l.name);
+            const disallowedLabels = currentLabels.filter(l => !allowedLabels.has(l));
+
+            for (const badLabel of disallowedLabels) {
+              core.info(`Entferne unzulässiges Label: ${badLabel}`);
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  name: badLabel
+                });
+              } catch (err) {
+                core.warning(`Label "${badLabel}" konnte nicht entfernt werden: ${err.message}`);
+              }
+            }
+
+            const validPriorityLabels = currentLabels.filter(l => allowedPriorityLabels.includes(l));
+            if (validPriorityLabels.length === 0) {
+              errors.push('Es muss genau ein Prioritäts-Label gesetzt sein (`🔴 Muss`, `🟡 Soll` oder `🟢 Kann`).');
+            } else if (validPriorityLabels.length > 1) {
+              errors.push(`Es darf nur **ein** Prioritäts-Label gesetzt sein (aktuell: ${validPriorityLabels.map(l => `\`${l}\``).join(', ')}).`);
             }
 
             // --- 3. GITHUB PROJECTS V2 CUSTOM FIELDS PRÜFEN ---
@@ -239,7 +260,7 @@ jobs:
                 });
               }
 
-              if (!labels.includes(missingLabel)) {
+              if (!currentLabels.includes(missingLabel)) {
                 await github.rest.issues.addLabels({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
@@ -256,7 +277,7 @@ jobs:
                   body: `${marker}\n✅ **Alles vollständig!** Vorlage, Checkliste und alle Project-Felder (\`Aufwand\`, \`Meilenstein\`, \`Labels\`) sind gesetzt.`
                 });
               }
-              if (labels.includes(missingLabel)) {
+              if (currentLabels.includes(missingLabel)) {
                 await github.rest.issues.removeLabel({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
