@@ -1,4 +1,4 @@
-name: "Reusable: Keine KI Co-Authored-By Trailer"
+name: "Reusable: Issue-Vorlage und Project-Felder prüfen"
 
 on:
   workflow_call:
@@ -7,46 +7,197 @@ on:
         required: false
 
 permissions:
-  contents: read
+  issues: write
 
 jobs:
-  check-co-authors:
-    name: Prüfung auf KI Co-Authored-By
+  check-issue:
+    name: Prüfung von Vorlage und Project-Feldern
     runs-on: ubuntu-latest
 
     steps:
-      - name: Repository auschecken
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Commit-Nachrichten im PR prüfen
+      - name: Issue-Vorlage und GitHub-Project-Felder prüfen
+        uses: actions/github-script@v7
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          AI_PATTERN='(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex|aider|windsurf|codeium|devin)'
-          VIOLATIONS=0
+          PROJECT_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
+        with:
+          script: |
+            const issue = context.payload.issue;
+            if (!issue) {
+              core.info('Kein Issue-Kontext vorhanden.');
+              return;
+            }
 
-          echo "Prüfe Commits von $BASE_SHA bis $HEAD_SHA..."
+            const body = (issue.body || '').trim();
+            const bodyLower = body.toLowerCase();
+            const errors = [];
 
-          while IFS= read -r sha; do
-            msg=$(git log -1 --format=%B "$sha")
-            matches=$(echo "$msg" | grep -iE "^Co-Authored-By:.*${AI_PATTERN}" || true)
+            if (!body || body.length < 30) {
+              errors.push('Die Issue-Beschreibung ist leer oder zu kurz. Bitte nutze eine der Issue-Vorlagen.');
+            } else {
+              const isTaskTemplate =
+                bodyLower.includes('ziel der aufgabe/funktion') &&
+                bodyLower.includes('abnahmekriterien');
 
-            if [ -n "$matches" ]; then
-              echo "::error title=KI Co-Authored-By gefunden::Commit ${sha:0:7} enthält einen unzulässigen Trailer:"
-              echo "$matches"
-              VIOLATIONS=1
-            fi
-          done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
+              const isBugTemplate =
+                bodyLower.includes('was ist passiert?') &&
+                bodyLower.includes('wie lässt sich der fehler nachstellen?');
 
-          if [ "$VIOLATIONS" -ne 0 ]; then
-            echo ""
-            echo "Bitte entferne die KI Co-Authored-By Zeilen aus den Commit-Nachrichten."
-            echo "Tipp für Claude Code: Lege '.claude/settings.json' mit { \"includeCoAuthoredBy\": false } im Repo ab."
-            echo "Der KI-Einsatz wird stattdessen in der zentralen KI_DOKUMENTATION.md dokumentiert."
-            exit 1
-          fi
+              if (!isTaskTemplate && !isBugTemplate) {
+                errors.push(
+                  'Die Beschreibung entspricht keiner der beiden Issue-Vorlagen ' +
+                  '(`01_AUFGABE.yml` oder `02_BUG_REPORT.yml`).'
+                );
+              }
+            }
 
-          echo "Alle Commits sind sauber – keine KI Co-Authored-By Trailer gefunden."
+            const labels = (issue.labels || []).map(l => l.name);
+            const missingLabel = 'unvollständig';
+            const realLabels = labels.filter(l => l !== missingLabel);
+            if (realLabels.length === 0) {
+              errors.push('Es ist noch kein **Label** (z. B. `🔴 Muss`, `🟡 Soll`, `🟢 Kann`) am Issue gesetzt.');
+            }
+
+            const requiredProjectFields = ['Aufwand', 'Meilenstein', 'Labels'];
+
+            if (!process.env.PROJECT_TOKEN) {
+              core.warning('Secret PROJECT_READ_TOKEN ist nicht gesetzt – Project-Felder werden übersprungen.');
+            } else {
+              const query = `
+                query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issue(number: $number) {
+                      projectItems(first: 5) {
+                        nodes {
+                          project { title }
+                          fieldValues(first: 20) {
+                            nodes {
+                              ... on ProjectV2ItemFieldSingleSelectValue {
+                                name
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                              ... on ProjectV2ItemFieldTextValue {
+                                text
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                              ... on ProjectV2ItemFieldNumberValue {
+                                number
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                              ... on ProjectV2ItemFieldIterationValue {
+                                title
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                              ... on ProjectV2ItemFieldMilestoneValue {
+                                milestone { title }
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                              ... on ProjectV2ItemFieldLabelValue {
+                                labels(first: 10) { nodes { name } }
+                                field { ... on ProjectV2FieldCommon { name } }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              `;
+
+              const octokitProject = github.getOctokit(process.env.PROJECT_TOKEN);
+              const result = await octokitProject.graphql(query, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                number: issue.number
+              });
+
+              const projectItems = result.repository.issue.projectItems.nodes || [];
+              if (projectItems.length === 0) {
+                errors.push('Das Issue ist noch keinem **GitHub Project** (`quizly-hochschulprojekt/4`) zugeordnet.');
+              } else {
+                const filledFields = new Set();
+                for (const item of projectItems) {
+                  for (const fv of (item.fieldValues.nodes || [])) {
+                    const fieldName = fv.field && fv.field.name;
+                    if (!fieldName) continue;
+                    const hasValue = Boolean(
+                      fv.name ||
+                      fv.text ||
+                      (fv.number !== undefined && fv.number !== null) ||
+                      fv.title ||
+                      (fv.milestone && fv.milestone.title) ||
+                      (fv.labels && fv.labels.nodes && fv.labels.nodes.length > 0)
+                    );
+                    if (hasValue) filledFields.add(fieldName.toLowerCase());
+                  }
+                }
+
+                for (const reqField of requiredProjectFields) {
+                  if (!filledFields.has(reqField.toLowerCase())) {
+                    errors.push(`Project-Feld fehlt oder ist leer: **${reqField}**`);
+                  }
+                }
+              }
+            }
+
+            const marker = '<!-- issue-quality-check -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number
+            });
+            const botComment = comments.find(c => c.body && c.body.includes(marker));
+
+            if (errors.length > 0) {
+              const commentBody = [
+                marker,
+                '### ⚠️ Issue ist noch unvollständig',
+                '',
+                'Bitte ergänze folgende Pflichtangaben (Vorlage und Project-Felder):',
+                ...errors.map(e => `- ${e}`),
+                '',
+                '*Hinweis: Sobald alle Angaben ergänzt wurden, bearbeite das Issue kurz oder aktualisiere ein Label, damit dieser Check erneut läuft.*'
+              ].join('\n');
+
+              if (botComment) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: botComment.id,
+                  body: commentBody
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  body: commentBody
+                });
+              }
+
+              if (!labels.includes(missingLabel)) {
+                await github.rest.issues.addLabels({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  labels: [missingLabel]
+                });
+              }
+            } else {
+              if (botComment) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: botComment.id,
+                  body: `${marker}\n✅ **Alles vollständig!** Vorlage und alle Project-Felder (\`Aufwand\`, \`Meilenstein\`, \`Labels\`) sind gesetzt.`
+                });
+              }
+              if (labels.includes(missingLabel)) {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  name: missingLabel
+                });
+              }
+            }
