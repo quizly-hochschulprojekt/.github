@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Issue-Vorlage und GitHub-Project-Felder prüfen
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           PROJECT_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
         with:
@@ -104,12 +104,27 @@ jobs:
                 }
               `;
 
-              const octokitProject = github.getOctokit(process.env.PROJECT_TOKEN);
-              const result = await octokitProject.graphql(query, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                number: issue.number
+              const response = await fetch('https://api.github.com/graphql', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${process.env.PROJECT_TOKEN}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  query,
+                  variables: {
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    number: issue.number
+                  }
+                })
               });
+              const json = await response.json();
+              if (json.errors) {
+                throw new Error(`GraphQL-Fehler: ${JSON.stringify(json.errors)}`);
+              }
+              const result = json.data;
+
 
               const projectItems = result.repository.issue.projectItems.nodes || [];
               if (projectItems.length === 0) {
