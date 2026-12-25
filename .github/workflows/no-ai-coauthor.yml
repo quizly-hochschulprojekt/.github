@@ -1,0 +1,50 @@
+name: Keine KI Co-Authored-By Trailer
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  check-co-authors:
+    name: Prüfung auf KI Co-Authored-By
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Commit-Nachrichten im PR prüfen
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          AI_PATTERN='(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex|aider|windsurf|codeium|devin)'
+          VIOLATIONS=0
+
+          echo "Prüfe Commits von $BASE_SHA bis $HEAD_SHA..."
+
+          while IFS= read -r sha; do
+            msg=$(git log -1 --format=%B "$sha")
+            matches=$(echo "$msg" | grep -iE "^Co-Authored-By:.*${AI_PATTERN}" || true)
+
+            if [ -n "$matches" ]; then
+              echo "::error title=KI Co-Authored-By gefunden::Commit ${sha:0:7} enthält einen unzulässigen Trailer:"
+              echo "$matches"
+              VIOLATIONS=1
+            fi
+          done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
+
+          if [ "$VIOLATIONS" -ne 0 ]; then
+            echo ""
+            echo "Bitte entferne die KI Co-Authored-By Zeilen aus den Commit-Nachrichten."
+            echo "Tipp für Claude Code: Lege '.claude/settings.json' mit { "includeCoAuthoredBy": false } im Repo ab."
+            echo "Der KI-Einsatz wird stattdessen in der zentralen KI_DOKUMENTATION.md dokumentiert."
+            exit 1
+          fi
+
+          echo "Alle Commits sind sauber – keine KI Co-Authored-By Trailer gefunden."
