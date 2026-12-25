@@ -2,9 +2,13 @@ name: "Reusable: PR-Vorlage prüfen"
 
 on:
   workflow_call:
+    secrets:
+      PROJECT_READ_TOKEN:
+        required: false
 
 permissions:
   contents: read
+  issues: write
   pull-requests: write
 
 jobs:
@@ -13,16 +17,40 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: PR-Beschreibung prüfen
-        uses: actions/github-script@v7
+      - name: PR-Beschreibung, Checkliste und Metadaten prüfen
+        uses: actions/github-script@v8
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_READ_TOKEN }}
         with:
           script: |
             const pr = context.payload.pull_request;
             const body = (pr.body || '').trim();
             const errors = [];
 
-            if (!body || body.length < 30) {
-              errors.push('Die PR-Beschreibung ist leer oder zu kurz. Bitte nutze die Pull-Request-Vorlage.');
+            // Hilfsfunktion: Inhalt eines Markdown-Abschnitts extrahieren
+            const getSectionContent = (markdown, headingKeyword) => {
+              const lines = markdown.split(/\r?\n/);
+              let capturing = false;
+              const collected = [];
+              for (const line of lines) {
+                if (/^#{1,6}\s+/.test(line)) {
+                  if (capturing) break;
+                  if (line.toLowerCase().includes(headingKeyword.toLowerCase())) {
+                    capturing = true;
+                  }
+                  continue;
+                }
+                if (capturing) collected.push(line);
+              }
+              if (!capturing) return null;
+              return collected.join('\n').trim();
+            };
+
+            const MIN_SECTION_LENGTH = 20;
+
+            // --- 1. PR-VORLAGE, MINDESTLÄNGEN & CHECKLISTE PRÜFEN ---
+            if (!body || body.length < 50) {
+              errors.push('Die PR-Beschreibung ist leer oder zu kurz (mind. 50 Zeichen). Bitte nutze die Pull-Request-Vorlage.');
             }
 
             const requiredHeadings = [
@@ -37,15 +65,100 @@ jobs:
               }
             }
 
-            if (body.includes('*(Was wurde in diesem Branch umgesetzt?)*')) {
-              errors.push('Bitte ersetze den Platzhalter `*(Was wurde in diesem Branch umgesetzt?)*` durch eine kurze Beschreibung.');
+            const summaryRaw = getSectionContent(body, 'zusammenfassung der änderung');
+            if (summaryRaw !== null) {
+              if (summaryRaw.includes('*(Was wurde in diesem Branch umgesetzt?)*')) {
+                errors.push('Bitte ersetze den Platzhalter `*(Was wurde in diesem Branch umgesetzt?)*` durch eine kurze Beschreibung.');
+              }
+              const summaryClean = summaryRaw.replace('*(Was wurde in diesem Branch umgesetzt?)*', '').trim();
+              if (summaryClean.length < MIN_SECTION_LENGTH) {
+                errors.push(`Der Abschnitt **📝 Zusammenfassung der Änderung** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+              }
             }
 
-            const bodyWithoutExample = body.replace(/\(Nummer des Issues eintragen.*?\)/gi, '');
-            if (!/#\d+/.test(bodyWithoutExample)) {
-              errors.push('Es wurde kein zugehöriges Issue verlinkt (z. B. `Closes #12`).');
+            const linkedSection = getSectionContent(body, 'verknüpfte aufgabe');
+            const targetText = linkedSection !== null ? linkedSection : body;
+            const textWithoutExample = targetText.replace(/\(Nummer des Issues eintragen.*?\)/gi, '');
+            if (!/#\d+/.test(textWithoutExample)) {
+              errors.push('Unter **🔗 Verknüpfte Aufgabe** wurde kein zugehöriges Issue verlinkt (z. B. `Closes #12`).');
             }
 
+            const checklist = getSectionContent(body, 'checkliste vor dem merge');
+            if (checklist !== null) {
+              if (checklist.length < MIN_SECTION_LENGTH) {
+                errors.push(`Der Abschnitt **✔️ Checkliste vor dem Merge** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+              }
+              if (!/^(?:-\s*)?\[[ xX]\]\s+\S+/m.test(checklist)) {
+                errors.push('Unter **✔️ Checkliste vor dem Merge** fehlt eine gültige Checkliste (Format: `- [ ] ...` oder `[ ] ...`).');
+              }
+            }
+
+            // --- 2. ALLE LABELS & MILESTONES AUTOMATISCH ENTFERNEN ---
+            const currentLabels = (pr.labels || []).map(l => l.name);
+            if (currentLabels.length > 0) {
+              core.info(`Entferne alle Labels vom PR: ${currentLabels.join(', ')}`);
+              await github.rest.issues.removeAllLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number
+              });
+            }
+
+            if (pr.milestone) {
+              core.info(`Entferne Milestone vom PR: ${pr.milestone.title}`);
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                milestone: null
+              });
+            }
+
+            // --- 3. PRÜFEN, OB PR EINEM GITHUB PROJECT ZUGEORDNET IST ---
+            if (process.env.PROJECT_TOKEN) {
+              const query = `
+                query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      projectItems(first: 5) {
+                        nodes {
+                          project { title }
+                        }
+                      }
+                    }
+                  }
+                }
+              `;
+
+              const response = await fetch('https://api.github.com/graphql', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${process.env.PROJECT_TOKEN}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  query,
+                  variables: {
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    number: pr.number
+                  }
+                })
+              });
+
+              const json = await response.json();
+              if (json.errors) {
+                core.warning(`GraphQL-Prüfung für PR-Projects fehlgeschlagen: ${JSON.stringify(json.errors)}`);
+              } else {
+                const projectItems = json.data?.repository?.pullRequest?.projectItems?.nodes || [];
+                if (projectItems.length > 0) {
+                  const projectNames = projectItems.map(p => p.project?.title).filter(Boolean).join(', ');
+                  errors.push(`Pull Requests dürfen keinem **GitHub Project** zugeordnet sein (aktuell: ${projectNames || 'verknüpft'}). Bitte entferne den PR aus dem Project – nur Issues gehören ins Board.`);
+                }
+              }
+            }
+
+            // --- 4. KOMMENTAR AKTUALISIEREN ---
             const marker = '<!-- pr-template-check -->';
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -57,9 +170,9 @@ jobs:
             if (errors.length > 0) {
               const commentBody = [
                 marker,
-                '### ⚠️ Pull-Request-Vorlage unvollständig',
+                '### ⚠️ Pull-Request-Prüfung fehlgeschlagen',
                 '',
-                'Bitte ergänze folgende Punkte in der PR-Beschreibung:',
+                'Bitte korrigiere folgende Punkte:',
                 ...errors.map(e => `- ${e}`),
                 '',
                 '*Dieser Check wird automatisch erneut ausgeführt, sobald du die Beschreibung bearbeitest.*'
@@ -81,12 +194,12 @@ jobs:
                 });
               }
 
-              core.setFailed('PR-Vorlage ist unvollständig.');
+              core.setFailed('Pull-Request-Prüfung fehlgeschlagen.');
             } else if (botComment) {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 comment_id: botComment.id,
-                body: `${marker}\n✅ **PR-Vorlage vollständig!** Alle Pflichtangaben sind vorhanden.`
+                body: `${marker}\n✅ **PR-Vorlage vollständig!** Alle Pflichtangaben, Checkliste und Metadaten sind sauber.`
               });
             }
