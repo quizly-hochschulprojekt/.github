@@ -1,0 +1,92 @@
+name: PR-Vorlage prüfen
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check-pr-template:
+    name: Prüfung der Pull-Request-Vorlage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: PR-Beschreibung prüfen
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const body = (pr.body || '').trim();
+            const errors = [];
+
+            // 1. Nicht leer und Mindestlänge
+            if (!body || body.length < 30) {
+              errors.push('Die PR-Beschreibung ist leer oder zu kurz. Bitte nutze die Pull-Request-Vorlage.');
+            }
+
+            // 2. Pflicht-Abschnitte aus eurer PR-Vorlage (bei Bedarf hier anpassen)
+            const requiredHeadings = [
+              '## Beschreibung',
+              '## Bezug zum Issue',
+              '## Checkliste'
+            ];
+
+            for (const heading of requiredHeadings) {
+              if (!body.toLowerCase().includes(heading.toLowerCase())) {
+                errors.push(`Pflicht-Abschnitt fehlt: \`${heading}\``);
+              }
+            }
+
+            // 3. Prüfen, ob ein Issue verlinkt wurde (z. B. #12, Closes #12, Fixes #12)
+            if (!/#\d+/.test(body)) {
+              errors.push('Es wurde kein zugehöriges Issue verlinkt (z. B. `Closes #12`).');
+            }
+
+            // Bestehenden Bot-Kommentar suchen, um Spam zu vermeiden
+            const marker = '<!-- pr-template-check -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number
+            });
+            const botComment = comments.find(c => c.body && c.body.includes(marker));
+
+            if (errors.length > 0) {
+              const commentBody = [
+                marker,
+                '### ⚠️ Pull-Request-Vorlage unvollständig',
+                '',
+                'Bitte ergänze folgende Punkte in der PR-Beschreibung:',
+                ...errors.map(e => `- ${e}`),
+                '',
+                '*Dieser Check wird automatisch erneut ausgeführt, sobald du die Beschreibung bearbeitest.*'
+              ].join('\n');
+
+              if (botComment) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: botComment.id,
+                  body: commentBody
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  body: commentBody
+                });
+              }
+
+              core.setFailed('PR-Vorlage ist unvollständig.');
+            } else if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: `${marker}\n✅ **PR-Vorlage vollständig!** Alle Pflichtangaben sind vorhanden.`
+              });
+            }
