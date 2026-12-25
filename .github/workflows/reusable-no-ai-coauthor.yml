@@ -1,8 +1,7 @@
-name: Keine KI Co-Authored-By Trailer
+name: "Reusable: Keine KI Co-Authored-By Trailer"
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_call:
 
 permissions:
   contents: read
@@ -42,7 +41,7 @@ jobs:
           if [ "$VIOLATIONS" -ne 0 ]; then
             echo ""
             echo "Bitte entferne die KI Co-Authored-By Zeilen aus den Commit-Nachrichten."
-            echo "Tipp für Claude Code: Lege '.claude/settings.json' mit { "includeCoAuthoredBy": false } im Repo ab."
+            echo "Tipp für Claude Code: Lege '.claude/settings.json' mit { \"includeCoAuthoredBy\": false } im Repo ab."
             echo "Der KI-Einsatz wird stattdessen in der zentralen KI_DOKUMENTATION.md dokumentiert."
             exit 1
           fi
