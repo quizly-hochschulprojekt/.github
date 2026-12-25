@@ -2,6 +2,9 @@ name: "Reusable: Keine KI Co-Authored-By Trailer"
 
 on:
   workflow_call:
+    secrets:
+      PROJECT_READ_TOKEN:
+        required: false
 
 permissions:
   contents: read
