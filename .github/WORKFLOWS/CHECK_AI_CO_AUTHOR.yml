@@ -1,10 +1,16 @@
-name: "Reusable: Keine KI Co-Authored-By Trailer"
+name: "Prüfe auf KI Co-Authored-By"
 
 on:
   workflow_call:
+    inputs:
+      number:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   check-co-authors:
@@ -12,38 +18,57 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Repository auschecken
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Commit-Nachrichten im PR prüfen
+      - name: Commit-Nachrichten in PR(s) prüfen
+        uses: actions/github-script@v8
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          AI_PATTERN='(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex|aider|windsurf|codeium|devin)'
-          VIOLATIONS=0
+          INPUT_NUMBER: ${{ inputs.number }}
+        with:
+          script: |
+            const aiRegex = /^Co-Authored-By:.*(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex|aider|windsurf|codeium|devin)/im;
+            let prNumbers = [];
 
-          echo "Prüfe Commits von $BASE_SHA bis $HEAD_SHA..."
+            if (context.payload.pull_request) {
+              prNumbers = [context.payload.pull_request.number];
+            } else if (process.env.INPUT_NUMBER && process.env.INPUT_NUMBER.trim() !== '') {
+              prNumbers = [Number(process.env.INPUT_NUMBER.trim())];
+            } else {
+              const openPrs = await github.paginate(github.rest.pulls.list, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: 'open',
+                per_page: 100
+              });
+              prNumbers = openPrs.map(p => p.number);
+            }
 
-          while IFS= read -r sha; do
-            msg=$(git log -1 --format=%B "$sha")
-            matches=$(echo "$msg" | grep -iE "^Co-Authored-By:.*${AI_PATTERN}" || true)
+            if (prNumbers.length === 0) {
+              core.info('Keine offenen Pull Requests zum Prüfen gefunden.');
+              return;
+            }
 
-            if [ -n "$matches" ]; then
-              echo "::error title=KI Co-Authored-By gefunden::Commit ${sha:0:7} enthält einen unzulässigen Trailer:"
-              echo "$matches"
-              VIOLATIONS=1
-            fi
-          done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
+            let violations = 0;
 
-          if [ "$VIOLATIONS" -ne 0 ]; then
-            echo ""
-            echo "Bitte entferne die KI Co-Authored-By Zeilen aus den Commit-Nachrichten."
-            echo "Tipp für Claude Code: Lege '.claude/settings.json' mit { \"includeCoAuthoredBy\": false } im Repo ab."
-            echo "Der KI-Einsatz wird stattdessen in der zentralen KI_DOKUMENTATION.md dokumentiert."
-            exit 1
-          fi
+            for (const prNumber of prNumbers) {
+              core.info(`Prüfe Commits in PR #${prNumber}...`);
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                per_page: 100
+              });
 
-          echo "Alle Commits sind sauber – keine KI Co-Authored-By Trailer gefunden."
+              for (const c of commits) {
+                const msg = c.commit?.message || '';
+                const match = msg.match(aiRegex);
+                if (match) {
+                  core.error(`PR #${prNumber} – Commit ${c.sha.slice(0, 7)} enthält unzulässigen Trailer: ${match[0]}`);
+                  violations++;
+                }
+              }
+            }
+
+            if (violations > 0) {
+              core.setFailed(`${violations} Commit(s) mit KI Co-Authored-By Trailer gefunden. Bitte entfernen (Tipp: .claude/settings.json mit "includeCoAuthoredBy": false).`);
+            } else {
+              core.info('Alle geprüften Commits sind sauber – keine KI Co-Authored-By Trailer gefunden.');
+            }
