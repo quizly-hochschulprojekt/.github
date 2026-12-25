@@ -31,8 +31,31 @@ jobs:
             const bodyLower = body.toLowerCase();
             const errors = [];
 
-            if (!body || body.length < 30) {
-              errors.push('Die Issue-Beschreibung ist leer oder zu kurz. Bitte nutze eine der Issue-Vorlagen.');
+            // Hilfsfunktion: Inhalt eines Markdown-Abschnitts extrahieren
+            const getSectionContent = (markdown, headingKeyword) => {
+              const lines = markdown.split(/\r?\n/);
+              let capturing = false;
+              const collected = [];
+              for (const line of lines) {
+                if (/^#{1,6}\s+/.test(line)) {
+                  if (capturing) break;
+                  if (line.toLowerCase().includes(headingKeyword.toLowerCase())) {
+                    capturing = true;
+                  }
+                  continue;
+                }
+                if (capturing) collected.push(line);
+              }
+              if (!capturing) return null;
+              const text = collected.join('\n').trim();
+              return text === '_No response_' ? '' : text;
+            };
+
+            const MIN_SECTION_LENGTH = 20;
+
+            // --- 1. ISSUE-VORLAGE, MINDESTLÄNGEN & CHECKLISTE PRÜFEN ---
+            if (!body || body.length < 50) {
+              errors.push('Die Issue-Beschreibung ist leer oder zu kurz (mind. 50 Zeichen). Bitte nutze eine der Issue-Vorlagen.');
             } else {
               const isTaskTemplate =
                 bodyLower.includes('ziel der aufgabe/funktion') &&
@@ -47,16 +70,41 @@ jobs:
                   'Die Beschreibung entspricht keiner der beiden Issue-Vorlagen ' +
                   '(`01_AUFGABE.yml` oder `02_BUG_REPORT.yml`).'
                 );
+              } else if (isTaskTemplate) {
+                const ziel = getSectionContent(body, 'ziel der aufgabe/funktion') || '';
+                if (ziel.length < MIN_SECTION_LENGTH) {
+                  errors.push(`Der Abschnitt **🎯 Ziel der Aufgabe/Funktion** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+                }
+
+                const kriterien = getSectionContent(body, 'abnahmekriterien') || '';
+                if (kriterien.length < MIN_SECTION_LENGTH) {
+                  errors.push(`Der Abschnitt **✅ Abnahmekriterien** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+                }
+                if (!/^-\s*\[[ xX]\]\s+\S+/m.test(kriterien)) {
+                  errors.push('Unter **✅ Abnahmekriterien** fehlt eine Checkliste mit mindestens einem Punkt (Format: `- [ ] ...`).');
+                }
+              } else if (isBugTemplate) {
+                const passiert = getSectionContent(body, 'was ist passiert?') || '';
+                if (passiert.length < MIN_SECTION_LENGTH) {
+                  errors.push(`Der Abschnitt **❌ Was ist passiert?** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+                }
+
+                const schritte = getSectionContent(body, 'wie lässt sich der fehler nachstellen?') || '';
+                if (schritte.length < MIN_SECTION_LENGTH) {
+                  errors.push(`Der Abschnitt **🔄 Wie lässt sich der Fehler nachstellen?** ist zu kurz (mind. ${MIN_SECTION_LENGTH} Zeichen).`);
+                }
               }
             }
 
+            // --- 2. NATIVE GITHUB-LABELS PRÜFEN ---
+            const missingLabel = '⚠️ AKTION ERFORDERLICH';
             const labels = (issue.labels || []).map(l => l.name);
-            const missingLabel = 'unvollständig';
             const realLabels = labels.filter(l => l !== missingLabel);
             if (realLabels.length === 0) {
               errors.push('Es ist noch kein **Label** (z. B. `🔴 Muss`, `🟡 Soll`, `🟢 Kann`) am Issue gesetzt.');
             }
 
+            // --- 3. GITHUB PROJECTS V2 CUSTOM FIELDS PRÜFEN ---
             const requiredProjectFields = ['Aufwand', 'Meilenstein', 'Labels'];
 
             if (!process.env.PROJECT_TOKEN) {
@@ -119,12 +167,12 @@ jobs:
                   }
                 })
               });
+
               const json = await response.json();
               if (json.errors) {
                 throw new Error(`GraphQL-Fehler: ${JSON.stringify(json.errors)}`);
               }
               const result = json.data;
-
 
               const projectItems = result.repository.issue.projectItems.nodes || [];
               if (projectItems.length === 0) {
@@ -155,6 +203,7 @@ jobs:
               }
             }
 
+            // --- 4. KOMMENTAR AKTUALISIEREN & LABEL SETZEN ---
             const marker = '<!-- issue-quality-check -->';
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -204,7 +253,7 @@ jobs:
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   comment_id: botComment.id,
-                  body: `${marker}\n✅ **Alles vollständig!** Vorlage und alle Project-Felder (\`Aufwand\`, \`Meilenstein\`, \`Labels\`) sind gesetzt.`
+                  body: `${marker}\n✅ **Alles vollständig!** Vorlage, Checkliste und alle Project-Felder (\`Aufwand\`, \`Meilenstein\`, \`Labels\`) sind gesetzt.`
                 });
               }
               if (labels.includes(missingLabel)) {
