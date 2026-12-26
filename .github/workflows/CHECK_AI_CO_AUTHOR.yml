@@ -83,23 +83,6 @@ jobs:
               if (violations.length > 0) {
                 totalViolations += violations.length;
 
-                // Workaround im Free-Plan: PR automatisch in Draft versetzen (sperrt den Merge-Button)
-                let draftNote = '';
-                if (!pr.draft && pr.node_id) {
-                  try {
-                    await github.graphql(`
-                      mutation($id: ID!) {
-                        convertPullRequestToDraft(input: { pullRequestId: $id }) {
-                          pullRequest { isDraft }
-                        }
-                      }
-                    `, { id: pr.node_id });
-                    draftNote = '\n> 🔒 **Merge gesperrt:** Dieser PR wurde automatisch in den **Draft-Status** versetzt, bis die KI-Trailer entfernt wurden.';
-                  } catch (err) {
-                    core.warning(`Konnte PR #${pr.number} nicht auf Draft setzen: ${err.message}`);
-                  }
-                }
-
                 const commentBody = [
                   marker,
                   '### 🚫 KI `Co-Authored-By`-Trailer gefunden',
@@ -111,7 +94,6 @@ jobs:
                   '1. Entferne die `Co-Authored-By:`-Zeile(n) aus den betroffenen Commits (`git commit --amend` oder `git rebase -i`) und pushe mit `git push --force-with-lease`.',
                   '2. Für Claude Code: Stelle sicher, dass `.claude/settings.json` im Repo `{ "includeCoAuthoredBy": false }` enthält.',
                   '3. Dokumentiere den KI-Einsatz stattdessen in der zentralen `KI_DOKUMENTATION.md`.',
-                  draftNote
                 ].join('\n');
 
                 if (botComment) {
